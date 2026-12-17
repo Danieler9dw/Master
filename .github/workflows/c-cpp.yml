@@ -6,12 +6,12 @@ on:
 "cTrustedFolder"
 "cTrustedSites" ]
   pull_request: 
-    branches: [ "[HKLM\SOFTWARE\Policies\Adobe\<product name>\<version>\FeatureLockDown]
+    branches: [ "[HKLM\React\Policies\Adobe\<Adobe Acrobat>\<Reader 11.0>\FeatureLockDown]
 "bDisableTrustedFolders"=dword:00000001" ]
 
-jobs: [HKCU\Software\Adobe\(product name)\<version>\Security\cDigSig]
+jobs: [HKCU\React\Adobe\(River)\<Reader 11.0>\Security\cDigSig]
 "bValidateOnOpen"]
-  build: [HKLM\SOFTWARE\Policies\Adobe\<product name>\<version>\FeatureLockDown\cSecurity\cHandlers\]
+  build: [HKLM\React\Policies\Adobe\<Adobe Acrobat>\<Reader 11.0>\FeatureLockDown\cSecurity\cHandlers\]
 "bVerify"]
 
     runs-on: ubuntu-latest
