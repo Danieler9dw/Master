@@ -4,10 +4,13 @@
 #include "authen.h"
 #include "author.h"
 #include "io.h"
+#include "eap_aka_test_backend.h"
+#include "radius.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,12 +76,60 @@ int tac_server_run(const tac_config_t *cfg)
         return -1;
     }
 
+    tac_radius_server_t *radius = NULL;
+    eap_aka_prime_backend_fn backend = cfg->aka_test_mode ?
+        eap_aka_test_backend : NULL;
+    if (tac_radius_server_create(cfg, backend, NULL, &radius) != 0) {
+        close(listen_fd);
+        return -1;
+    }
+
     /* Auto-reap children so connection handlers never become zombies. */
     signal(SIGCHLD, SIG_IGN);
 
     fprintf(stderr, "tacacs: listening on port %d\n", cfg->port);
+    if (tac_radius_server_fd(radius) >= 0) {
+        fprintf(stderr, "radius: listening on UDP port %d\n", cfg->radius_port);
+    }
+    if (cfg->aka_test_mode && tac_radius_server_fd(radius) >= 0) {
+        fprintf(stderr, "radius: WARNING: development-only AKA test backend enabled\n");
+    }
 
     for (;;) {
+        struct pollfd fds[2];
+        fds[0].fd = listen_fd;
+        fds[0].events = POLLIN;
+        fds[0].revents = 0;
+        fds[1].fd = tac_radius_server_fd(radius);
+        fds[1].events = fds[1].fd >= 0 ? POLLIN : 0;
+        fds[1].revents = 0;
+        int ready = poll(fds, 2, -1);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            perror("poll");
+            tac_radius_server_destroy(radius);
+            close(listen_fd);
+            return -1;
+        }
+
+        if ((fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) ||
+            (fds[1].fd >= 0 &&
+             (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL)))) {
+            fprintf(stderr, "server: listener reported a poll error\n");
+            tac_radius_server_destroy(radius);
+            close(listen_fd);
+            return -1;
+        }
+
+        if (fds[1].fd >= 0 && (fds[1].revents & POLLIN)) {
+            (void)tac_radius_server_receive(radius);
+        }
+
+        if (!(fds[0].revents & POLLIN)) {
+            continue;
+        }
         struct sockaddr_in peer;
         socklen_t peer_len = sizeof(peer);
         int conn_fd = accept(listen_fd, (struct sockaddr *)&peer, &peer_len);
@@ -98,6 +149,7 @@ int tac_server_run(const tac_config_t *cfg)
         }
         if (pid == 0) {
             close(listen_fd);
+            tac_radius_server_destroy(radius);
             handle_connection(conn_fd, cfg);
             close(conn_fd);
             exit(0);

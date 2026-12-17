@@ -5,3 +5,11 @@ port = 49
 
 user alice hunter2
 user bob supersecret
+
+# Optional RADIUS/EAP-AKA' listener (disabled unless radius_port is nonzero).
+# Use an explicit client address and a separate, strong RADIUS secret.
+#radius_port = 1812
+#radius_client 127.0.0.1 change-this-radius-secret
+#aka_network_name = WLAN
+# Test mode only accepts aka-test@example.invalid and is not production auth.
+#aka_test_mode = yes
