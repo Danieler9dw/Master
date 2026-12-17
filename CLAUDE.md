@@ -11,16 +11,15 @@ Per the README, the intended purpose of this repository is:
 A TACACS+ daemon (RFC 8907) exists under `src/`, covering authentication,
 authorization, and accounting.
 
-EAP-AKA' work has started: generic EAP packet framing (RFC 3748) and the
-Type/Length/Value attribute container shared by EAP-SIM/AKA/AKA' are
-implemented. The EAP-AKA' method itself (subtype dispatch, the specific
-AT_* attribute type numbers, AUTN/RES validation, and the RFC 9048 key
-derivation) is **not** implemented yet — see "EAP-AKA' status" below
-before adding to it.
+EAP-AKA' full authentication and RADIUS/EAP transport are also implemented.
+The method supports the full-authentication challenge/response exchange;
+fast re-authentication, synchronization failure, and production AKA
+algorithms are not included.
 
 ## Build, lint, test, run
 
-Plain C11 + POSIX (sockets, fork), no external dependencies, no package manager.
+Plain C11 + POSIX sockets/fork, linked against the system OpenSSL 3 `libcrypto`
+library. No package manager is used.
 
 ```sh
 make            # builds bin/tacacsd from src/*.c into build/*.o
@@ -63,8 +62,9 @@ turn decoupled from connection/process handling:
   including decrypting/encrypting the body. Every service handler goes
   through these instead of touching the socket directly.
 - `src/config.c` / `config.h` — loads the shared secret key, listen port,
-  and a flat user/password list from a small custom config format (see
-  `tacacs.conf.example`). Deliberately not the real `tac_plus.conf` grammar.
+  flat user/password list, optional RADIUS clients/listen port, EAP-AKA'
+  network name, and explicit test-backend switch from the custom config
+  format (see `tacacs.conf.example`). Deliberately not `tac_plus.conf`.
 - `src/authen.c` / `authen.h` — the only stateful, multi-packet service:
   drives the ASCII-login START/CONTINUE/REPLY exchange (RFC 8907 §5),
   prompting for username and/or password as needed and checking them
@@ -74,10 +74,13 @@ turn decoupled from connection/process handling:
   they don't need to read further packets themselves. Authorization grants
   `PASS_ADD` (no extra args) to any known user and denies everyone else;
   accounting logs the request and always replies `SUCCESS`.
-- `src/server.c` / `server.h` — the TCP accept loop. Forks one child per
-  connection; each child loops reading packets via `io.h` and dispatching
-  by `tac_header_t.type` to `authen`/`author`/`acct`, until the connection
-  closes.
+- `src/server.c` / `server.h` — polls the TACACS+ TCP listener and optional
+  RADIUS UDP listener. It forks one child per TACACS+ connection; the parent
+  owns RADIUS EAP sessions.
+- `src/radius.c` / `radius.h` — validates RADIUS client source addresses and
+  Message-Authenticator values, transports EAP in Access-Request/Challenge/
+  Accept/Reject, stores short-lived EAP state, and wraps the resulting MSK
+  as Microsoft MPPE key attributes.
 - `src/main.c` — loads the config file named on argv (default
   `tacacs.conf`) and calls into `server.h`.
 
@@ -85,45 +88,27 @@ Nothing here implements PAP/CHAP authentication, single-connect mode, or
 persistent accounting storage — those would be the natural next additions
 if the TACACS+ side needs to grow further.
 
-EAP-AKA' pieces so far, deliberately generic (no EAP-AKA'-specific numbers
-baked in yet):
-
 - `src/eap.c` / `eap.h` — EAP packet framing per RFC 3748 §4: the
   Code/Identifier/Length/Type header plus Request/Response/Success/Failure
-  encode/decode helpers. Transport- and method-agnostic.
+  encode/decode helpers.
 - `src/eap_attr.c` / `eap_attr.h` — the Type/Length/Value attribute
   container shared by EAP-SIM (RFC 4186 §8.1), EAP-AKA, and EAP-AKA': an
   iterator for decoding a packed attribute list and an append helper for
-  encoding one, including the length-in-4-byte-words framing and zero
-  padding. Only knows the generic container and the skippable-if-type>=128
-  convention — no specific attribute type numbers (AT_RAND, AT_MAC, etc.).
+  encoding one, including length-in-4-byte-words framing and zero padding.
+- `src/crypto.c` / `crypto.h` and `src/eap_aka_prime.c` /
+  `eap_aka_prime.h` — OpenSSL-backed RFC 9048 SHA-256/HMAC-SHA-256, CK'/IK'
+  and PRF' key derivation, AT_MAC calculation/verification, and the
+  full-authentication EAP-AKA' Challenge/Response exchange.
+- `src/eap_aka_test_backend.c` — a fixed artificial backend restricted to
+  `aka-test@example.invalid`. It exists only for protocol/integration tests;
+  it is not suitable for real authentication.
 
 ## EAP-AKA' status
 
-This environment's network policy blocks outbound access to
-`rfc-editor.org`/`ietf.org` (proxy returns 403), so the RFC 9048 text
-could not be fetched to verify byte-level details while implementing
-this. Rather than guess at security-critical constants from memory, the
-following were deliberately left out of `src/eap.c`/`src/eap_attr.c` and
-still need to be added, ideally cross-checked against the actual RFC text
-(RFC 9048, plus RFC 4187 for base EAP-AKA and RFC 4186 §8.1 for the
-attribute format it reuses) rather than recollection:
-
-- The EAP-AKA' subtype values (Challenge, Authentication-Reject,
-  Synchronization-Failure, Identity, Notification, Reauthentication,
-  Client-Error) and the subtype dispatch/state machine built on top of
-  `eap.h`.
-- The specific attribute type numbers (AT_RAND, AT_AUTN, AT_RES, AT_AUTS,
-  AT_MAC, AT_KDF, AT_KDF_INPUT, AT_CHECKCODE, ...) and each one's internal
-  sub-fields, built on top of `eap_attr.h`.
-- The AT_MAC computation (HMAC-SHA-256 truncated to 128 bits over the EAP
-  packet with the MAC field zeroed) and verification.
-- The CK'/IK' derivation from CK/IK and the access network identity, and
-  the PRF'-based derivation of MK, K_encr, K_aut, K_re, MSK, and EMSK.
-- The pluggable AKA algorithm interface (computing AUTN/RES/CK/IK/AK, and
-  AUTS for resynchronization, from a subscriber key + RAND + SQN + AMF)
-  and a placeholder/test-vector implementation — real Milenage (3GPP TS
-  35.206) is out of scope for now.
-
-If you have network access to fetch the RFC text, or the user provides
-it, verify against that directly instead of continuing from memory.
+The byte-level method and RADIUS details were checked against RFC 9048,
+RFC 4187, RFC 3579, RFC 2865, and RFC 2548. The implementation currently
+supports full authentication only: no re-authentication, resynchronization,
+identity privacy/pseudonyms, or result-indication negotiation. `aka_test_mode`
+must remain off except for development; a production AKA algorithm/subscriber
+provider must be supplied through the backend callback. RADIUS client
+addresses are IPv4-only, and RADIUS is disabled by default.
