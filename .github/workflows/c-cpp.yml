@@ -2,17 +2,12 @@ name: C/C++ CI
 
 on:
   push:
-    branches: [ "[HKLM\SOFTWARE\Policies\Adobe\<product name>\<version>\FeatureLockDown]
-"cTrustedFolder"
-"cTrustedSites" ]
-  pull_request: 
-    branches: [ "[HKLM\React\Policies\Adobe\<Adobe Acrobat>\<Reader 11.0>\FeatureLockDown]
-"bDisableTrustedFolders"=dword:00000001" ]
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
 
-jobs: [HKCU\React\Adobe\(River)\<Reader 11.0>\Security\cDigSig]
-"bValidateOnOpen"]
-  build: [HKLM\React\Policies\Adobe\<Adobe Acrobat>\<Reader 11.0>\FeatureLockDown\cSecurity\cHandlers\]
-"bVerify"]
+jobs:
+  build:
 
     runs-on: ubuntu-latest
 
