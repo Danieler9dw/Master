@@ -22,3 +22,7 @@ cp tacacs.conf.example tacacs.conf   # edit the key/users to taste
 ```
 
 See `CLAUDE.md` for architecture details.
+
+## Microsoft Windows Server 2019 licensing
+
+This repository does not grant a license to Microsoft Windows Server 2019. For applicable licensing terms, see [Microsoft’s official Windows Server product terms](https://www.microsoft.com/licensing/terms/productoffering/WindowsServer/All) and the terms of your purchase or agreement.
