@@ -2,12 +2,17 @@ name: C/C++ CI
 
 on:
   push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+    branches: [ "[HKLM\SOFTWARE\Policies\Adobe\<product name>\<version>\FeatureLockDown]
+"cTrustedFolder"
+"cTrustedSites" ]
+  pull_request: 
+    branches: [ "[HKLM\SOFTWARE\Policies\Adobe\<product name>\<version>\FeatureLockDown]
+"bDisableTrustedFolders"=dword:00000001" ]
 
-jobs:
-  build:
+jobs: [HKCU\Software\Adobe\(product name)\<version>\Security\cDigSig]
+"bValidateOnOpen"]
+  build: [HKLM\SOFTWARE\Policies\Adobe\<product name>\<version>\FeatureLockDown\cSecurity\cHandlers\]
+"bVerify"]
 
     runs-on: ubuntu-latest
 
