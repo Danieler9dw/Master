@@ -1,5 +1,5 @@
 # Master
-This is an EAP-AKA protocol and TACACS+ server
+EAP-AKA is running in the root of a pod and TACACS+ is running on a server in a pod.
 
 ## Status
 
